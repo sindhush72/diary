@@ -47,6 +47,21 @@ async function join(me, o) {
   await put("user/" + o.username, o);
 }
 
+// Likes & comments live in their own blob per entry, so existing accounts and pages are never touched.
+async function reactAccess(b, me) {
+  const owner = norm(b.owner) || me.username;
+  if (owner !== me.username && !me.links.includes(owner)) fail("You are not linked with this person.", 403);
+  const list = (await get("entries/" + owner)) || [];
+  if (!list.some((x) => x.id === b.id)) fail("Page not found.", 404);
+  const key = "react/" + b.id;
+  return { owner, key, r: (await get(key)) || { likes: [], comments: [] } };
+}
+async function reactView(a) {
+  const names = {};
+  for (const u of new Set(a.r.comments.map((c) => c.username))) names[u] = (await get("user/" + u))?.name || u;
+  return { likes: a.r.likes, comments: a.r.comments.map((c) => ({ id: c.id, username: c.username, name: names[c.username], body: c.body, created: c.at })) };
+}
+
 const open = {
   async register(b) {
     const name = String(b.name || "").trim(), username = norm(b.username), pw = String(b.password || "");
@@ -94,7 +109,32 @@ const secured = {
   async "entry.delete"(b, me) {
     const list = (await get("entries/" + me.username)) || [];
     await put("entries/" + me.username, list.filter((x) => x.id !== b.id));
+    try { await db().delete("react/" + b.id); } catch {}
     return { ok: true };
+  },
+
+  async "react.get"(b, me) { return reactView(await reactAccess(b, me)); },
+  async "react.like"(b, me) {
+    const a = await reactAccess(b, me);
+    a.r.likes = a.r.likes.includes(me.username) ? rm(a.r.likes, me.username) : [...a.r.likes, me.username];
+    await put(a.key, a.r);
+    return reactView(a);
+  },
+  async "react.comment"(b, me) {
+    const a = await reactAccess(b, me), body = String(b.body || "").trim();
+    if (!body) fail("Write a comment first.");
+    if (body.length > 1000) fail("That comment is too long.");
+    a.r.comments.push({ id: randomUUID(), username: me.username, body, at: Date.now() });
+    await put(a.key, a.r);
+    return reactView(a);
+  },
+  async "react.uncomment"(b, me) {
+    const a = await reactAccess(b, me), c = a.r.comments.find((x) => x.id === b.cid);
+    if (!c) fail("Comment not found.", 404);
+    if (c.username !== me.username && a.owner !== me.username) fail("You can't delete that comment.", 403);
+    a.r.comments = a.r.comments.filter((x) => x.id !== b.cid);
+    await put(a.key, a.r);
+    return reactView(a);
   },
 
   async "link.request"(b, me) {
