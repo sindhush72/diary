@@ -34,6 +34,17 @@ function toast(m) {
 function authScreen() {
   const reg = location.hash === "#register";
   $("#hub").hidden = true; $("#auth").hidden = false;
+  if (location.hash === "#reset") {
+    $("#auth").innerHTML = `<section class="card"><p class="brand">Afterglow</p><h1>Reset password</h1><p class="lead">Enter your username, the reset key from the site owner and a new password. Your diary stays exactly as it is.</p>
+      <form data-form="reset">
+        <label>Username<input name="username" autocomplete="username" required autocapitalize="none" spellcheck="false"></label>
+        <label>Reset key<input name="key" type="password" autocomplete="off" required></label>
+        <label>New password<input name="password" type="password" autocomplete="new-password" required minlength="6"></label>
+        <p class="err" id="err" role="alert"></p>
+        <button class="btn" type="submit">Reset password</button>
+      </form><p class="alt"><a href="#login">Back to sign in</a></p></section>`;
+    return;
+  }
   $("#auth").innerHTML = reg
     ? `<section class="card"><p class="brand">Afterglow</p><h1>Create your diary</h1><p class="lead">One account, unlimited pages.</p>
       <form data-form="register" autocomplete="on">
@@ -49,7 +60,7 @@ function authScreen() {
         <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
         <p class="err" id="err" role="alert"></p>
         <button class="btn" type="submit">Sign in</button>
-      </form><p class="alt">New here? <a href="#register">Create an account</a></p></section>`;
+      </form><p class="alt"><a href="#reset">Forgot password?</a></p><p class="alt">New here? <a href="#register">Create an account</a></p></section>`;
 }
 function logout() {
   setTok(null); S.me = null; S.layer = null; paint();
@@ -88,7 +99,7 @@ const views = {
   write() {
     const e = S.edit, own = S.owner === S.me.username;
     if (!own)
-      return wrap(`${esc(S.ownerName)}’s page`, "Read only", `<article class="paper"><p class="dl">${long(e.date)}</p>${e.title ? `<h3>${esc(e.title)}</h3>` : ""}<div class="txt">${esc(e.body)}</div></article>`, "pages");
+      return wrap(`${esc(S.ownerName)}’s page`, "Read only", `<article class="paper"><p class="dl">${long(e.date)}</p>${e.title ? `<h3>${esc(e.title)}</h3>` : ""}<div class="txt">${esc(e.body)}</div></article><div id="react" class="rwrap">${reactHTML()}</div>`, "pages");
     return wrap(e.id ? "Edit page" : "New page", "", `<form class="paper" data-form="save">
       <p class="dl" id="dl">${long(e.date)}</p>
       <label>Date<input type="date" name="date" value="${e.date}" required></label>
@@ -96,7 +107,7 @@ const views = {
       <textarea name="body" placeholder="Dear diary…" required aria-label="Diary entry">${esc(e.body)}</textarea>
       <div class="actions"><span class="state" id="st">${e.id ? "Saved" : "Not saved yet"}</span>
         ${e.id ? '<button type="button" class="ghost danger" data-act="del">Delete page</button>' : ""}
-        <button class="btn" type="submit">Save page</button></div></form>`, S.from);
+        <button class="btn" type="submit">Save page</button></div></form><div id="react" class="rwrap">${reactHTML()}</div>`, S.from);
   },
   pages() {
     const own = S.owner === S.me.username;
@@ -151,15 +162,44 @@ async function loadEntries(owner) {
 }
 async function ownPages() { await loadEntries(S.me.username); S.ownerName = S.me.name; S.y = S.m = ""; show("pages"); }
 
+/* ---------- likes & comments ---------- */
+function resetReact() { S.react = { entryId: null, likes: [], comments: [], open: false, draft: "" }; }
+resetReact();
+const heartSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>';
+const bubbleSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16a1 1 0 011 1v11a1 1 0 01-1 1H9l-5 4v-4a1 1 0 01-1-1V5a1 1 0 011-1z"/></svg>';
+function reactHTML() {
+  const e = S.edit, R = S.react;
+  if (!e || !e.id || R.entryId !== e.id) return "";
+  const me = S.me.username, liked = R.likes.includes(me), own = S.owner === me;
+  const list = R.comments.map((c) => `<div class="cm"><div class="cmh"><b>${c.username === me ? "You" : esc(c.name)}</b><small>${new Date(c.created).toLocaleString("en", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</small>${c.username === me || own ? `<button class="cdel" data-act="delc" data-id="${esc(c.id)}" aria-label="Delete comment">✕</button>` : ""}</div><p>${esc(c.body)}</p></div>`).join("");
+  return `<div class="reacts">
+    <button class="rbtn heart ${liked ? "on" : ""}" data-act="like" aria-pressed="${liked}" aria-label="Like this page">${heartSvg}<span>${R.likes.length}</span></button>
+    <button class="rbtn cmt ${R.open ? "on" : ""}" data-act="cmt" aria-expanded="${R.open}" aria-label="Comments">${bubbleSvg}<span>${R.comments.length}</span></button></div>
+    ${R.open ? `<div class="cms">${list || '<p class="hint" style="text-align:center">No comments yet.</p>'}
+    <form class="cform" data-form="comment"><input name="cbody" placeholder="Write a comment…" maxlength="1000" required autocomplete="off" value="${esc(R.draft)}" aria-label="Comment"><button class="btn sm" type="submit">Send</button></form></div>` : ""}`;
+}
+function renderReact(pop) {
+  const box = $("#react"); if (!box) return;
+  box.innerHTML = reactHTML();
+  if (pop) { const b = $("#react ." + pop); if (b) { b.classList.remove("pop"); void b.offsetWidth; b.classList.add("pop"); } }
+}
+const setReact = (id, d) => { S.react = { entryId: id, likes: d.likes, comments: d.comments, open: S.react.entryId === id ? S.react.open : false, draft: S.react.draft || "" }; };
+async function loadReact() {
+  const id = S.edit && S.edit.id; if (!id) return;
+  const d = await api("react.get", { owner: S.owner, id });
+  if (!S.edit || S.edit.id !== id) return;
+  setReact(id, d); renderReact();
+}
+
 /* ---------- actions ---------- */
 const guard = (fn) => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message); } };
 const acts = {
-  write() { S.owner = S.me.username; S.from = S.layer === "pages" ? "pages" : "close"; S.edit = { date: today(), title: "", body: "" }; show("write"); },
+  write() { resetReact(); S.owner = S.me.username; S.from = S.layer === "pages" ? "pages" : "close"; S.edit = { date: today(), title: "", body: "" }; show("write"); },
   pages: guard(ownPages),
   linked() { show("linked"); },
   account() { show("account"); },
   to(b) { b.dataset.to === "close" ? closeLayer() : (S.from = "close", show(b.dataset.to)); },
-  open(b) { S.edit = { ...S.entries.find((e) => e.id === b.dataset.id) }; S.from = "pages"; show("write"); },
+  open(b) { S.edit = { ...S.entries.find((e) => e.id === b.dataset.id) }; S.from = "pages"; resetReact(); show("write"); loadReact().catch(() => {}); },
   del: guard(async () => {
     if (!confirm("Delete this page? This can’t be undone.")) return;
     await api("entry.delete", { id: S.edit.id }); await loadEntries(S.me.username); toast("Page deleted"); show("pages");
@@ -173,9 +213,35 @@ const acts = {
     if (S.me.links.some((p) => p.username === b.dataset.u) && !confirm("Unlink? You will no longer see each other’s pages.")) return;
     S.me = (await api("link.remove", { username: b.dataset.u })).me; paint(); paintHub();
   }),
+  like: guard(async () => {
+    const R = S.react, me = S.me.username, was = R.likes.includes(me), id = S.edit.id;
+    R.likes = was ? R.likes.filter((x) => x !== me) : [...R.likes, me];
+    renderReact("heart");
+    try { const d = await api("react.like", { owner: S.owner, id }); R.likes = d.likes; renderReact(); }
+    catch (e) { R.likes = was ? [...R.likes, me] : R.likes.filter((x) => x !== me); renderReact(); throw e; }
+  }),
+  cmt() { S.react.open = !S.react.open; renderReact("cmt"); if (S.react.open) $('#react [name="cbody"]')?.focus(); },
+  delc: guard(async (b) => {
+    const id = S.edit.id; setReact(id, await api("react.uncomment", { owner: S.owner, id, cid: b.dataset.id })); renderReact();
+  }),
   logout,
 };
 const forms = {
+  async reset(f) {
+    const btn = $(".btn", f); btn.disabled = true; $("#err").textContent = "";
+    try {
+      await api("reset", Object.fromEntries(new FormData(f)));
+      location.hash = "#login"; authScreen(); toast("Password reset. Sign in with your new password.");
+    } catch (e) { $("#err").textContent = e.message; btn.disabled = false; }
+  },
+  async comment(f) {
+    const body = new FormData(f).get("cbody").trim(); if (!body) return;
+    const btn = $(".btn", f), id = S.edit.id; btn.disabled = true;
+    try {
+      S.react.draft = ""; setReact(id, await api("react.comment", { owner: S.owner, id, body })); renderReact("cmt");
+      $("#react .cform input")?.focus();
+    } catch (e) { toast(e.message); btn.disabled = false; }
+  },
   async register(f) { await enter(f, "register"); },
   async login(f) { await enter(f, "login"); },
   async save(f) {
@@ -185,7 +251,7 @@ const forms = {
       const r = await api("entry.save", { id: S.edit.id, date: fd.get("date"), title: fd.get("title").trim(), body: fd.get("body") });
       S.edit = r.entry; await loadEntries(S.me.username);
       st.className = "state"; st.textContent = "Saved at " + new Date().toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" });
-      if (!$(".ghost.danger", f)) { S.from = S.from; paint(); }
+      if (!$(".ghost.danger", f)) { resetReact(); paint(); loadReact().catch(() => {}); }
       toast("Page saved");
     } catch (e) { st.className = "state bad"; st.textContent = e.message; }
     btn.disabled = false;
@@ -212,6 +278,7 @@ document.addEventListener("click", (e) => { const b = e.target.closest("[data-ac
 document.addEventListener("submit", (e) => { const f = e.target.closest("form[data-form]"); if (f) { e.preventDefault(); forms[f.dataset.form](f); } });
 document.addEventListener("change", (e) => { const k = e.target.dataset.filter; if (k) { S[k] = e.target.value; paint(); } });
 document.addEventListener("input", (e) => {
+  if (e.target.name === "cbody") { S.react.draft = e.target.value; return; }
   const f = e.target.closest('form[data-form="save"]'); if (!f) return;
   const st = $("#st"); st.className = "state"; st.textContent = "Unsaved changes";
   if (e.target.name === "date" && e.target.value) $("#dl").textContent = long(e.target.value);
