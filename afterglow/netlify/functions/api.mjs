@@ -63,6 +63,27 @@ async function reactView(a) {
 }
 
 const open = {
+  // Password reset: replaces ONLY the salt + hash. Name, username, pages, links, likes and comments are untouched.
+  async reset(b) {
+    const username = norm(b.username), pw = String(b.password || ""), key = String(b.key || "");
+    const want = process.env.RESET_KEY;
+    if (!want) fail("Password reset isn't set up yet. The site owner needs to add a RESET_KEY in Netlify.");
+    if (pw.length < 6 || pw.length > 100) fail("New password must be at least 6 characters.");
+    const lim = (await get("resetlimit")) || { n: 0, t: 0 };
+    if (Date.now() - lim.t > 15 * 60e3) lim.n = 0;
+    if (lim.n >= 5) fail("Too many attempts. Try again in 15 minutes.", 429);
+    const mac = (x) => createHmac("sha256", "reset").update(x).digest();
+    const user = await get("user/" + username);
+    if (!user || !timingSafeEqual(mac(key), mac(want))) {
+      lim.n++; lim.t = Date.now(); await put("resetlimit", lim);
+      fail("Wrong username or reset key.");
+    }
+    user.salt = randomBytes(16).toString("hex");
+    user.hash = await hash(pw, user.salt);
+    await put("user/" + username, user);
+    await put("resetlimit", { n: 0, t: 0 });
+    return { ok: true };
+  },
   async register(b) {
     const name = String(b.name || "").trim(), username = norm(b.username), pw = String(b.password || "");
     if (name.length < 2 || name.length > 60) fail("Enter your full name.");
