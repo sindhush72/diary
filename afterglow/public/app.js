@@ -34,6 +34,17 @@ function toast(m) {
 function authScreen() {
   const reg = location.hash === "#register";
   $("#hub").hidden = true; $("#auth").hidden = false;
+  if (location.hash === "#reset") {
+    $("#auth").innerHTML = `<section class="card"><p class="brand">Afterglow</p><h1>Reset password</h1><p class="lead">Enter your username, the reset key from the site owner and a new password. Your diary stays exactly as it is.</p>
+      <form data-form="reset">
+        <label>Username<input name="username" autocomplete="username" required autocapitalize="none" spellcheck="false"></label>
+        <label>Reset key<input name="key" type="password" autocomplete="off" required></label>
+        <label>New password<input name="password" type="password" autocomplete="new-password" required minlength="6"></label>
+        <p class="err" id="err" role="alert"></p>
+        <button class="btn" type="submit">Reset password</button>
+      </form><p class="alt"><a href="#login">Back to sign in</a></p></section>`;
+    return;
+  }
   $("#auth").innerHTML = reg
     ? `<section class="card"><p class="brand">Afterglow</p><h1>Create your diary</h1><p class="lead">One account, unlimited pages.</p>
       <form data-form="register" autocomplete="on">
@@ -49,7 +60,7 @@ function authScreen() {
         <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
         <p class="err" id="err" role="alert"></p>
         <button class="btn" type="submit">Sign in</button>
-      </form><p class="alt">New here? <a href="#register">Create an account</a></p></section>`;
+      </form><p class="alt"><a href="#reset">Forgot password?</a></p><p class="alt">New here? <a href="#register">Create an account</a></p></section>`;
 }
 function logout() {
   setTok(null); S.me = null; S.layer = null; paint();
@@ -216,6 +227,13 @@ const acts = {
   logout,
 };
 const forms = {
+  async reset(f) {
+    const btn = $(".btn", f); btn.disabled = true; $("#err").textContent = "";
+    try {
+      await api("reset", Object.fromEntries(new FormData(f)));
+      location.hash = "#login"; authScreen(); toast("Password reset. Sign in with your new password.");
+    } catch (e) { $("#err").textContent = e.message; btn.disabled = false; }
+  },
   async comment(f) {
     const body = new FormData(f).get("cbody").trim(); if (!body) return;
     const btn = $(".btn", f), id = S.edit.id; btn.disabled = true;
